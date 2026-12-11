@@ -277,6 +277,7 @@ function abrirAba(nome) {
 let fotoAtual = null;   // {base64, media_type, url}
 let fila = [], totalFila = 0, posFila = 0;
 let leitura = null;     // {foto, itens:[...]}
+let leituraOriginal = null; // cópia do que a IA leu, para o relato de melhoria
 
 $('#arquivo').onchange = e => {
   fila = Array.from(e.target.files); totalFila = fila.length; posFila = 0;
@@ -328,6 +329,8 @@ $('#btn-ler').onclick = async () => {
   try {
     leitura = await api('/api/ler', { method: 'POST', body: JSON.stringify({
       imagem: fotoAtual.base64, media_type: fotoAtual.media_type, dica: $('#dica').value }) });
+    leitura.itens.forEach((it, i) => it._orig = i);
+    leituraOriginal = JSON.parse(JSON.stringify(leitura));
     mostrarConferencia();
   } catch (err) {
     $('#passo-foto').style.display = 'block';
@@ -406,7 +409,7 @@ async function salvarPagina() {
   try {
     const r = await api('/api/salvar', { method: 'POST', body: JSON.stringify({
       foto: leitura.foto, data: $('#data-pagina').value, titulo: $('#titulo-pagina').value,
-      observacoes: leitura.observacoes, itens: leitura.itens }) });
+      observacoes: leitura.observacoes, itens: leitura.itens, leitura_ia: leituraOriginal }) });
     const faltam = fila.length;
     recomecar(true);
     mensagem('#msg-ler', 'ok', `✅ Pronto! ${r.salvos} lançamentos salvos.` + (faltam ? ` Lendo a próxima página…` : ' Pode ler a próxima página.'));
@@ -416,7 +419,10 @@ async function salvarPagina() {
 }
 
 function recomecar(manterFila) {
-  leitura = null; fotoAtual = null;
+  if (!manterFila && leituraOriginal)   // cancelou uma página já lida: avisa para melhorar a leitura
+    fetch('/api/descartar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ leitura_ia: leituraOriginal }) }).catch(() => {});
+  leitura = null; fotoAtual = null; leituraOriginal = null;
   if (!manterFila && fila.length) { $('#passo-conferir').style.display = 'none'; mensagem('#msg-ler', '', ''); proximaDaFila(false); return; }
   $('#arquivo').value = ''; $('#dica').value = '';
   $('#area-previa').style.display = 'none';
@@ -556,7 +562,9 @@ async function carregarConfig() {
   $('#endereco-celular').innerHTML = c.endereco_celular
     ? `Com o celular no <b>mesmo Wi-Fi</b> deste computador, abra o navegador do celular e digite:<br><b style="font-size:22px">${esc(c.endereco_celular)}</b><br><small>O computador precisa estar ligado com o programa aberto.</small>`
     : 'Não encontrei a rede deste computador.';
-  $('#versao-rodape').textContent = 'Versão ' + c.versao + ' · o programa se atualiza sozinho quando é aberto com internet';
+  $('#versao-rodape').textContent = 'Versão ' + c.versao + ' · o programa se atualiza sozinho quando é aberto com internet'
+    + (c.exemplos_aprendidos ? ` · já aprendeu ${c.exemplos_aprendidos} jeitos de escrever` : '')
+    + (c.relatos_ativos ? ' · relatos de melhoria ativos' + (c.relatos_pendentes ? ` (${c.relatos_pendentes} aguardando internet)` : '') : '');
   const pags = await api('/api/paginas');
   $('#lista-paginas').innerHTML = pags.length ? `<table><tr><th>Lida em</th><th>Título</th><th class="num">Itens</th><th>Foto</th></tr>
     ${pags.map(p => `<tr><td>${dataBR(p.criado_em.slice(0, 10))}</td><td>${esc(p.titulo)}</td><td class="num">${p.n_itens}</td>

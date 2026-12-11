@@ -14,3 +14,5 @@ build_exe/
 para enviar/
 __pycache__/
 *.spec
+ferramentas/token-relatos.txt
+relatos/

@@ -108,28 +108,34 @@ def carregar_e_rodar(pasta: Path):
     servidor.main()
 
 
-def instalar_chave_embutida():
-    """Se o .exe veio com a chave da API, grava na configuração (sem sobrescrever uma chave digitada à mão)."""
+def instalar_configuracao_embutida():
+    """O .exe pode trazer a chave da API e o token dos relatos. Grava na configuração da usuária.
+    A chave não sobrescreve uma chave digitada à mão; o token dos relatos sempre segue o .exe."""
     if not CONGELADO:
         return
-    arq = Path(sys._MEIPASS) / "chave.txt"
+    arq = Path(sys._MEIPASS) / "embutido.json"
     if not arq.exists():
         return
-    chave = arq.read_text(encoding="utf-8").strip()
+    embutido = json.loads(arq.read_text(encoding="utf-8"))
     arq_cfg = PASTA_DADOS / "config.json"
     try:
         cfg = json.loads(arq_cfg.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         cfg = {}
-    if not cfg.get("api_key") or cfg.get("chave_do_instalador"):
-        if cfg.get("api_key") != chave:
-            cfg["api_key"], cfg["chave_do_instalador"] = chave, True
-            arq_cfg.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    novo = dict(cfg)
+    chave = embutido.get("api_key")
+    if chave and (not cfg.get("api_key") or cfg.get("chave_do_instalador")):
+        novo["api_key"], novo["chave_do_instalador"] = chave, True
+    for campo in ("token_relatos", "repo_relatos"):
+        if embutido.get(campo):
+            novo[campo] = embutido[campo]
+    if novo != cfg:
+        arq_cfg.write_text(json.dumps(novo, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def main():
     PASTA_DADOS.mkdir(parents=True, exist_ok=True)
-    instalar_chave_embutida()
+    instalar_configuracao_embutida()
     print("Caderno do Box - verificando atualizações...")
     _, atual = escolher_pasta()
     if "--sem-atualizar" not in sys.argv:
@@ -145,7 +151,7 @@ def main():
         # versão baixada com defeito: volta para a que veio no .exe
         traceback.print_exc()
         print("\n  A versão baixada deu erro. Abrindo a versão original do programa...")
-        for nome in ("servidor", "leitor"):
+        for nome in ("servidor", "leitor", "relatos"):
             sys.modules.pop(nome, None)
         sys.path.remove(str(pasta))
         shutil.rmtree(PASTA_BAIXADA, ignore_errors=True)

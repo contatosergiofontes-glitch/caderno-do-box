@@ -14,20 +14,37 @@ New-Item -ItemType Directory -Force $build, $saida | Out-Null
 $dados = @(
   "--add-data", "$app\servidor.py;programa",
   "--add-data", "$app\leitor.py;programa",
+  "--add-data", "$app\relatos.py;programa",
+  "--add-data", "$app\aprendizado.md;programa",
   "--add-data", "$app\versao.txt;programa",
   "--add-data", "$app\web;programa\web"
 )
-# chave da API: se existir ferramentas\chave-api.txt, ela vai dentro do .exe e o programa já abre configurado
+# chave da API e token dos relatos vão dentro do .exe (arquivos que nunca vão para o GitHub)
+$embutido = [ordered]@{}
 $arqChave = Join-Path $PSScriptRoot "chave-api.txt"
-if (Test-Path $arqChave) {
-  $chave = (Get-Content $arqChave -Raw).Trim()
-  if ($chave -notmatch '^sk-ant-') { throw "O arquivo chave-api.txt não contém uma chave válida (deve começar com sk-ant-)." }
-  $chaveTmp = Join-Path $build "chave.txt"
-  [IO.File]::WriteAllText($chaveTmp, $chave, (New-Object Text.UTF8Encoding $false))
-  $dados += @("--add-data", "$chaveTmp;.")
+$chave = if (Test-Path $arqChave) { (Get-Content $arqChave -Raw).Trim() } else { "" }
+if ($chave) {
+  if ($chave -notmatch '^sk-ant-') { throw "chave-api.txt não contém uma chave válida (deve começar com sk-ant-)." }
+  $embutido.api_key = $chave
   Write-Host "Chave da API incluída no instalador." -ForegroundColor Green
 } else {
-  Write-Host "AVISO: sem ferramentas\chave-api.txt - ela vai precisar colar a chave em Configurações." -ForegroundColor Yellow
+  Write-Host "AVISO: chave-api.txt vazio - ela vai precisar colar a chave em Configurações." -ForegroundColor Yellow
+}
+$arqToken = Join-Path $PSScriptRoot "token-relatos.txt"
+$token = if (Test-Path $arqToken) { (Get-Content $arqToken -Raw).Trim() } else { "" }
+if ($token) {
+  if ($token -notmatch '^github_pat_') { throw "token-relatos.txt deve conter um token fine-grained do GitHub (começa com github_pat_)." }
+  $embutido.token_relatos = $token
+  $embutido.repo_relatos = "contatosergiofontes-glitch/caderno-do-box-relatos"
+  Write-Host "Relatos automáticos incluídos no instalador." -ForegroundColor Green
+} else {
+  Write-Host "AVISO: token-relatos.txt vazio - os relatos ficam guardados no computador dela até ter token." -ForegroundColor Yellow
+}
+$chaveTmp = $null
+if ($embutido.Count) {
+  $chaveTmp = Join-Path $build "embutido.json"
+  [IO.File]::WriteAllText($chaveTmp, ($embutido | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+  $dados += @("--add-data", "$chaveTmp;.")
 }
 
 Push-Location $build

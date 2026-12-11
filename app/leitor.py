@@ -4,10 +4,17 @@ Usa a API do Claude (visão + saída estruturada em JSON).
 """
 import base64
 import json
+import re
+from pathlib import Path
 
 import anthropic
 
+# Modelo usado na leitura. Para baratear, troque aqui (ex.: "claude-sonnet-5-5") e publique uma atualização.
+# Antes, rode ferramentas/comparar_modelos.py para ver se o modelo mais barato acerta o suficiente.
 MODELO = "claude-opus-5-5"
+MODELOS_COM_FALLBACK = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"}
+
+ARQ_NOTAS = Path(__file__).resolve().parent / "aprendizado.md"
 
 INSTRUCOES = """Você vai ler a foto de uma página do caderno de anotações de uma senhora que tem um box de venda de artesanato.
 Ela anota à mão, em português, duas coisas no mesmo caderno:
@@ -85,10 +92,54 @@ class ErroLeitura(Exception):
     pass
 
 
+def _fmt_item(i: dict) -> str:
+    qtd = f"{float(i.get('quantidade') or 0):g}"
+    un = float(i.get("valor_unitario") or 0)
+    tot = float(i.get("valor_total") or 0)
+    preco = f"R$ {un:.2f} cada, total R$ {tot:.2f}" if tot else "sem preço"
+    pag = i.get("pagamento") or "nao_informado"
+    return f"{i.get('tipo')} · {i.get('descricao')} · qtd {qtd} · {preco} · pagamento {pag}"
+
+
+def texto_aprendizado(exemplos: list[dict]) -> str:
+    """Transforma correções anteriores em instruções. Cada exemplo: {tipo, texto_original, lido, certo}."""
+    if not exemplos:
+        return ""
+    linhas = ["APRENDIZADO COM A ESCRITA DELA",
+              "Estes são casos reais desta mesma caderneta que a dona corrigiu ou confirmou depois de leituras "
+              "anteriores. Eles mostram como ela escreve, abrevia e classifica. Siga estes padrões sempre que "
+              "aparecer algo parecido (mesma palavra, mesma abreviação, mesmo jeito de escrever número):"]
+    for e in exemplos:
+        tipo, orig = e.get("tipo"), e.get("texto_original", "")
+        if tipo == "corrigido":
+            linhas.append(f'- Escrito "{orig}": foi lido como [{_fmt_item(e["lido"])}], '
+                          f'mas o certo é [{_fmt_item(e["certo"])}].')
+        elif tipo == "confirmado":
+            linhas.append(f'- Escrito "{orig}": a leitura [{_fmt_item(e["certo"])}] estava certa '
+                          f'(a dúvida "{e.get("duvida", "")}" não precisava).')
+        elif tipo == "nao_e_item":
+            linhas.append(f'- Escrito "{orig}": NÃO é um lançamento (ela apagou essa linha da leitura).')
+        elif tipo == "titulo":
+            linhas.append(f'- Página com título "{orig}": os itens dessa página eram do tipo "{e["certo"]["tipo"]}".')
+    return "\n".join(linhas)
+
+
 def ler_foto(imagem_bytes: bytes, media_type: str, api_key: str, ano_atual: int, dica: str = "",
-             produtos_conhecidos: list[str] | None = None) -> dict:
+             produtos_conhecidos: list[str] | None = None, exemplos: list[dict] | None = None,
+             modelo: str | None = None) -> dict:
     """Envia a foto para o Claude e devolve o dicionário com os itens lidos."""
+    modelo = modelo or MODELO
     client = anthropic.Anthropic(api_key=api_key, timeout=300.0)
+    instrucoes = INSTRUCOES
+    if ARQ_NOTAS.exists():
+        notas = re.sub(r"<!--.*?-->", "", ARQ_NOTAS.read_text(encoding="utf-8"), flags=re.S).strip()
+        if notas:
+            instrucoes += "\nOBSERVAÇÕES DE QUEM MANTÉM O PROGRAMA SOBRE ESTA CADERNETA:\n" + notas + "\n"
+    # instruções fixas primeiro (cache), aprendizado depois (muda a cada página salva)
+    system = [{"type": "text", "text": instrucoes, "cache_control": {"type": "ephemeral"}}]
+    aprendizado = texto_aprendizado(exemplos or [])
+    if aprendizado:
+        system.append({"type": "text", "text": aprendizado, "cache_control": {"type": "ephemeral"}})
     texto = f"Ano atual: {ano_atual}.\n"
     if dica.strip():
         texto += f"Informação de quem enviou a foto: {dica.strip()}\n"
@@ -98,17 +149,18 @@ def ler_foto(imagem_bytes: bytes, media_type: str, api_key: str, ano_atual: int,
     texto += "Leia todas as linhas desta página e devolva os itens."
 
     try:
+        extra = ({"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+                 if modelo in MODELOS_COM_FALLBACK else {})
         resposta = client.beta.messages.create(
-            model=MODELO,
+            model=modelo,
             max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
+            **extra,
             thinking={"type": "adaptive"},
             output_config={
                 "effort": "high",
                 "format": {"type": "json_schema", "schema": ESQUEMA},
             },
-            system=INSTRUCOES,
+            system=system,
             messages=[{
                 "role": "user",
                 "content": [
@@ -149,6 +201,12 @@ def ler_foto(imagem_bytes: bytes, media_type: str, api_key: str, ano_atual: int,
     if not texto_json:
         raise ErroLeitura("Não veio resposta da leitura. Tente de novo.")
     try:
-        return json.loads(texto_json)
+        resultado = json.loads(texto_json)
+        resultado["modelo"] = modelo
+        u = resposta.usage
+        resultado["uso"] = {"entrada": u.input_tokens, "saida": u.output_tokens,
+                            "cache_criado": getattr(u, "cache_creation_input_tokens", 0) or 0,
+                            "cache_lido": getattr(u, "cache_read_input_tokens", 0) or 0}
+        return resultado
     except json.JSONDecodeError:
         raise ErroLeitura("A resposta da leitura veio incompleta. Tente de novo.")

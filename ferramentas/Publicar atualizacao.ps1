@@ -17,7 +17,7 @@ $atual = (Get-Content (Join-Path $app "versao.txt")).Trim()
 if ([version]$Versao -le [version]$atual) { throw "A versão nova ($Versao) precisa ser maior que a atual ($atual)." }
 
 # confere se o código não tem erro de sintaxe antes de mandar
-python -m py_compile (Join-Path $app "servidor.py") (Join-Path $app "leitor.py")
+python -m py_compile (Join-Path $app "servidor.py") (Join-Path $app "leitor.py") (Join-Path $app "relatos.py")
 if ($LASTEXITCODE -ne 0) { throw "O código tem erro. Corrija antes de publicar." }
 
 Set-Content -Path (Join-Path $app "versao.txt") -Value $Versao -NoNewline -Encoding ascii
@@ -26,7 +26,7 @@ $pasta = Join-Path $raiz "build_exe\publicacao"
 Remove-Item -Recurse -Force $pasta -ErrorAction SilentlyContinue
 $conteudo = Join-Path $pasta "conteudo"
 New-Item -ItemType Directory -Force $conteudo | Out-Null
-Copy-Item (Join-Path $app "servidor.py"), (Join-Path $app "leitor.py"), (Join-Path $app "versao.txt") $conteudo
+Copy-Item (Join-Path $app "servidor.py"), (Join-Path $app "leitor.py"), (Join-Path $app "relatos.py"), (Join-Path $app "aprendizado.md"), (Join-Path $app "versao.txt") $conteudo
 Copy-Item -Recurse (Join-Path $app "web") $conteudo
 $zip = Join-Path $pasta "programa.zip"
 Compress-Archive -Path "$conteudo\*" -DestinationPath $zip -Force

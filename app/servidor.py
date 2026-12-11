@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from relatos import Relatos, comparar
+
 VERSAO = "dev"  # o lançador (iniciar.py) preenche com a versão em uso
 PASTA_APP = Path(__file__).resolve().parent
 if getattr(sys, "frozen", False):
@@ -72,6 +74,13 @@ def preparar_banco():
                 criado_em TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_lanc_data ON lancamentos(data);
+            CREATE TABLE IF NOT EXISTS aprendizado (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tipo TEXT NOT NULL,              -- corrigido | confirmado | nao_e_item | titulo
+                texto_original TEXT NOT NULL,
+                dados TEXT NOT NULL,             -- JSON com lido/certo/duvida
+                criado_em TEXT NOT NULL
+            );
             """
         )
 
@@ -88,6 +97,9 @@ def ler_config():
 def salvar_config(cfg):
     PASTA_DADOS.mkdir(parents=True, exist_ok=True)
     ARQ_CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+RELATOS = Relatos(PASTA_DADOS, PASTA_FOTOS, lambda: ler_config(), lambda: VERSAO)
 
 
 def chave_api():
@@ -144,6 +156,58 @@ def limpar_item(item, data_padrao):
 def chave_produto(nome):
     sem_acento = unicodedata.normalize("NFKD", str(nome)).encode("ascii", "ignore").decode()
     return " ".join(sem_acento.lower().split())
+
+
+MAX_EXEMPLOS = 80
+
+
+def guardar_aprendizado(con, corpo, itens_finais_brutos):
+    """Transforma as correções desta página em exemplos para as próximas leituras."""
+    leitura = corpo.get("leitura_ia") or {}
+    itens_ia = leitura.get("itens") or []
+    if not itens_ia:
+        return
+    comp = comparar(itens_ia, itens_finais_brutos)
+    agora = datetime.now().isoformat(timespec="seconds")
+    linhas = []
+    for d in comp["diferencas"]:
+        if d["texto_original"]:
+            linhas.append(("corrigido", d["texto_original"], {"lido": d["ia"], "certo": d["corrigido"]}))
+    for d in comp["duvidas_confirmadas"]:
+        if d["texto_original"]:
+            linhas.append(("confirmado", d["texto_original"], {"certo": d["certo"], "duvida": d["duvida"]}))
+    for r in comp["removidos"]:
+        if r.get("texto_original"):
+            linhas.append(("nao_e_item", r["texto_original"], {"lido": r}))
+    titulo = str(corpo.get("titulo", "")).strip()
+    tipos = [i.get("tipo") for i in itens_finais_brutos]
+    if titulo and tipos:
+        predominante = max(set(tipos), key=tipos.count)
+        tipos_ia = [i.get("tipo") for i in itens_ia]
+        if predominante != max(set(tipos_ia), key=tipos_ia.count):  # só se a IA tinha errado o tipo
+            linhas.append(("titulo", titulo, {"certo": {"tipo": predominante}}))
+    for tipo, texto, dados in linhas:
+        # mesma linha corrigida de novo: vale a correção mais recente
+        con.execute("DELETE FROM aprendizado WHERE tipo = ? AND texto_original = ?", (tipo, texto))
+        con.execute("INSERT INTO aprendizado (tipo, texto_original, dados, criado_em) VALUES (?,?,?,?)",
+                    (tipo, texto, json.dumps(dados, ensure_ascii=False), agora))
+
+
+def contar_exemplos():
+    with conectar() as con:
+        return con.execute("SELECT COUNT(*) FROM aprendizado").fetchone()[0]
+
+
+def exemplos_aprendidos():
+    with conectar() as con:
+        linhas = con.execute(
+            "SELECT tipo, texto_original, dados FROM aprendizado ORDER BY id DESC LIMIT ?", (MAX_EXEMPLOS,)).fetchall()
+    exemplos = []
+    for r in reversed(linhas):
+        e = json.loads(r["dados"])
+        e.update(tipo=r["tipo"], texto_original=r["texto_original"])
+        exemplos.append(e)
+    return exemplos
 
 
 def contar_repetidos(itens):
@@ -299,7 +363,9 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._arquivo(PASTA_APP / "web" / "index.html", "text/html; charset=utf-8")
             if url.path == "/api/config":
                 return self._json({"tem_chave": bool(chave_api()), "endereco_celular": endereco_rede(),
-                                   "versao": VERSAO})
+                                   "versao": VERSAO, "relatos_ativos": RELATOS.ativo(),
+                                   "relatos_pendentes": RELATOS.quantos_pendentes(),
+                                   "exemplos_aprendidos": contar_exemplos()})
             if url.path == "/api/lancamentos":
                 where, args = filtro_periodo(qs)
                 with conectar() as con:
@@ -345,6 +411,14 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._salvar(corpo)
             if url.path == "/api/lancamento":
                 return self._novo(corpo)
+            if url.path == "/api/descartar":
+                leitura = corpo.get("leitura_ia") or {}
+                RELATOS.registrar("pagina_cancelada", {
+                    "motivo": "A pessoa cancelou a página na tela de conferência",
+                    "repetidos_detectados": leitura.get("repetidos", 0),
+                    "leitura_ia_completa": leitura.get("itens", []),
+                }, Path(str(leitura.get("foto", ""))).name or None)
+                return self._json({"ok": True})
             return self._erro("Não encontrado", 404)
         except ValueError as e:
             return self._erro(str(e))
@@ -408,9 +482,12 @@ class Manipulador(BaseHTTPRequestHandler):
             for n in nomes:
                 if chave_produto(n) not in vistos and len(conhecidos) < 300:
                     vistos.add(chave_produto(n)); conhecidos.append(n)
-            resultado = ler_foto(imagem, media, chave, date.today().year, corpo.get("dica", ""), conhecidos)
+            resultado = ler_foto(imagem, media, chave, date.today().year, corpo.get("dica", ""), conhecidos,
+                                 exemplos_aprendidos(), ler_config().get("modelo"))
         except ErroLeitura as e:
+            RELATOS.relatar_erro(str(e), nome, corpo.get("dica", ""))
             return self._erro(str(e), 502)
+        resultado["dica_enviada"] = corpo.get("dica", "")
         resultado["foto"] = nome
         resultado["repetidos"] = contar_repetidos(resultado.get("itens", []))
         return self._json(resultado)
@@ -433,6 +510,12 @@ class Manipulador(BaseHTTPRequestHandler):
                    valor_total, pagamento, texto_original, duvida, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 [(pagina_id, i["data"], i["tipo"], i["descricao"], i["quantidade"], i["valor_unitario"],
                   i["valor_total"], i["pagamento"], i["texto_original"], i["duvida"], agora) for i in itens])
+            try:
+                guardar_aprendizado(con, corpo, [{**limpo, "_orig": bruto.get("_orig")}
+                                                 for limpo, bruto in zip(itens, itens_brutos)])
+            except Exception:  # noqa: BLE001 - aprendizado nunca pode impedir de salvar
+                pass
+        RELATOS.relatar_pagina(corpo, [{**limpo, "_orig": bruto.get("_orig")} for limpo, bruto in zip(itens, itens_brutos)], foto)
         return self._json({"ok": True, "salvos": len(itens), "pagina_id": pagina_id})
 
     def _novo(self, corpo):
@@ -510,6 +593,7 @@ def main():
         print(f"  No celular (mesmo Wi-Fi):  {rede}")
     print("  Para fechar, feche esta janela.")
     print("=" * 60)
+    RELATOS.enviar_em_segundo_plano()  # manda o que ficou pendente de outras vezes
     if "--sem-navegador" not in sys.argv:
         threading.Timer(1.0, lambda: webbrowser.open(local)).start()
     try:
