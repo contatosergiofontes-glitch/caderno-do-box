@@ -1,0 +1,16 @@
+# dados pessoais e fotos do caderno - nunca publicar
+dados/
+*.jpeg
+*.jpg
+*.png
+*.db
+config.json
+
+# chave da API (fica so no seu computador e dentro do .exe enviado para ela)
+ferramentas/chave-api.txt
+
+# arquivos gerados
+build_exe/
+para enviar/
+__pycache__/
+*.spec

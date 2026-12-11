@@ -1,0 +1,37 @@
+CADERNO DO BOX - como usar
+==========================
+
+PRIMEIRA VEZ (só uma vez)
+1. Instale o Python: https://www.python.org/downloads/
+   Na instalação, marque a caixinha "Add python.exe to PATH".
+2. Crie uma chave da API em https://console.anthropic.com  (menu API Keys)
+   e coloque créditos na conta (Billing). Cada página lida custa em média
+   uns 10 a 20 centavos de dólar.
+3. Dê dois cliques em "Abrir Caderno do Box.bat".
+4. Na aba Configurações, cole a chave e clique em Salvar.
+
+NO DIA A DIA
+1. Dois cliques em "Abrir Caderno do Box.bat" (abre sozinho no navegador).
+2. Aba "Ler foto" -> tire/escolha as fotos das páginas (pode várias de uma vez).
+3. Confira o que foi lido. Linhas em AMARELO precisam de atenção.
+   Corrija o que estiver errado e clique em "Salvar tudo".
+4. Aba "Resumo" mostra quanto vendeu, quanto gastou, o lucro, o que mais
+   vendeu, as formas de pagamento e o que ainda tem em estoque.
+
+PELO CELULAR
+Com o programa aberto no computador e o celular no mesmo Wi-Fi, abra no
+navegador do celular o endereço que aparece em Configurações
+(algo como http://192.168.0.XX:8765). Na primeira vez o Windows pode
+perguntar se libera o acesso à rede: clique em "Permitir".
+
+ONDE FICAM OS DADOS
+Na pasta "dados" (criada na primeira vez). As fotos lidas ficam em dados\fotos.
+Use o botão "Baixar cópia de segurança" em Configurações de vez em quando.
+
+DICAS PARA A LEITURA FICAR CERTA
+- Foto de cima, com boa luz, uma página inteira por foto.
+- Anotar "vendi" / "comprei" (ou um título na página: "Vendas", "Compras")
+  ajuda a não confundir venda com compra.
+- Escrever a forma de pagamento ao lado da venda: din, pix, cartão.
+- Para o lucro por produto aparecer, a compra da peça precisa estar lançada
+  com o preço que ela pagou.

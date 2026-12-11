@@ -1,0 +1,22 @@
+CADERNO DO BOX - como instalar
+==============================
+
+1. Clique com o botão direito neste .zip e escolha "Extrair tudo".
+   Escolha uma pasta fixa (por exemplo Documentos) e clique em Extrair.
+
+2. Dê dois cliques em "Caderno do Box.exe".
+   - Se aparecer uma tela azul "O Windows protegeu o computador", clique em
+     "Mais informações" e depois em "Executar assim mesmo".
+     (Aparece porque o programa é caseiro, não é vírus.)
+   - Se o Windows perguntar sobre acesso à rede, clique em "Permitir".
+
+3. O programa abre no navegador. Na aba Configurações, cole a chave da API.
+
+DICA: clique com o botão direito no "Caderno do Box.exe" > "Mostrar mais opções"
+> "Enviar para" > "Área de trabalho (criar atalho)". Assim fica fácil abrir.
+
+ATUALIZAÇÕES: são automáticas. Sempre que abrir o programa com internet,
+ele confere se tem versão nova e se atualiza sozinho.
+
+Os dados ficam em Documentos > "Caderno do Box - dados".
+Não apague essa pasta.

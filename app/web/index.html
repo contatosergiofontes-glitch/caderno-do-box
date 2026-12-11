@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caderno do Box</title>
+<style>
+  :root {
+    --fundo: #faf6f0; --cartao: #ffffff; --texto: #2b2622; --suave: #6f665e;
+    --borda: #e4dbd0; --principal: #b5562f; --principal-esc: #8f4224;
+    --venda: #2e7d4f; --venda-claro: #e6f3eb; --compra: #b23b3b; --compra-claro: #f9e8e6;
+    --aviso: #fff4d6; --aviso-borda: #e8c35a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--fundo);
+         color: var(--texto); font-size: 18px; line-height: 1.45; }
+  header { background: var(--principal); color: #fff; padding: 14px 20px; }
+  header h1 { margin: 0; font-size: 24px; }
+  nav { display: flex; gap: 6px; padding: 10px 12px 0; background: var(--principal); overflow-x: auto; }
+  nav button { background: transparent; color: #fff; border: 0; padding: 12px 18px; font-size: 18px;
+               border-radius: 10px 10px 0 0; cursor: pointer; white-space: nowrap; }
+  nav button.ativo { background: var(--fundo); color: var(--principal-esc); font-weight: 600; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 14px 60px; }
+  .aba { display: none; } .aba.ativa { display: block; }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: 14px; padding: 18px;
+            margin-bottom: 16px; }
+  h2 { margin: 0 0 12px; font-size: 22px; }
+  .botao { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--principal);
+           color: #fff; border: 0; border-radius: 12px; padding: 14px 22px; font-size: 19px; cursor: pointer;
+           font-weight: 600; text-decoration: none; }
+  .botao:hover { background: var(--principal-esc); }
+  .botao.secundario { background: #fff; color: var(--principal-esc); border: 2px solid var(--principal); }
+  .botao.pequeno { padding: 8px 14px; font-size: 16px; }
+  .botao:disabled { opacity: .5; cursor: wait; }
+  .foto-grande { display: block; width: 100%; border: 3px dashed var(--principal); border-radius: 16px;
+                 padding: 34px 16px; text-align: center; cursor: pointer; background: #fff; font-size: 21px;
+                 color: var(--principal-esc); font-weight: 600; }
+  .foto-grande small { display: block; font-weight: 400; color: var(--suave); font-size: 16px; margin-top: 6px; }
+  input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px;
+                            background: #fff; color: var(--texto); }
+  label.campo { display: block; margin-bottom: 10px; }
+  label.campo span { display: block; font-size: 15px; color: var(--suave); margin-bottom: 3px; }
+  .linha { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .previa { max-width: 100%; max-height: 420px; border-radius: 10px; border: 1px solid var(--borda); }
+  .carregando { text-align: center; padding: 30px; font-size: 20px; }
+  .girando { width: 46px; height: 46px; border: 5px solid var(--borda); border-top-color: var(--principal);
+             border-radius: 50%; animation: gira 1s linear infinite; margin: 0 auto 14px; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  .msg { padding: 12px 16px; border-radius: 10px; margin-bottom: 14px; }
+  .msg.erro { background: var(--compra-claro); border: 1px solid var(--compra); }
+  .msg.ok { background: var(--venda-claro); border: 1px solid var(--venda); }
+  .msg.info { background: var(--aviso); border: 1px solid var(--aviso-borda); }
+
+  /* itens lidos */
+  .item { border: 1px solid var(--borda); border-left: 8px solid var(--venda); border-radius: 12px; padding: 12px;
+          margin-bottom: 10px; background: #fff; }
+  .item.compra { border-left-color: var(--compra); }
+  .item.duvidoso { background: var(--aviso); }
+  .item .grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 40px; gap: 8px; align-items: end; }
+  .item .grade .largo { grid-column: span 3; }
+  .item .grade .remover { grid-column: 5; grid-row: 1; }
+  .item .grade label span { font-size: 13px; color: var(--suave); display: block; }
+  .item .grade input, .item .grade select { width: 100%; }
+  .item .original { font-size: 14px; color: var(--suave); margin-top: 6px; }
+  .item .alerta { font-size: 15px; margin-top: 6px; color: #7a5a00; font-weight: 600; }
+  .remover { background: none; border: 0; font-size: 22px; cursor: pointer; color: var(--compra); }
+  @media (max-width: 760px) {
+    .item .grade { grid-template-columns: 1fr 1fr 40px; }
+    .item .grade .largo { grid-column: 1 / 3; grid-row: 2; }
+    .item .grade .remover { grid-column: 3; }
+    nav button { padding: 10px 12px; font-size: 16px; }
+  }
+
+  /* resumo */
+  .numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .numero { background: #fff; border: 1px solid var(--borda); border-radius: 14px; padding: 16px; }
+  .numero .rotulo { color: var(--suave); font-size: 16px; }
+  .numero .valor { font-size: 30px; font-weight: 700; }
+  .numero .det { font-size: 14px; color: var(--suave); }
+  .verde { color: var(--venda); } .vermelho { color: var(--compra); }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--borda); }
+  th { font-size: 14px; color: var(--suave); font-weight: 600; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .etiqueta { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 14px; font-weight: 600; }
+  .etiqueta.venda { background: var(--venda-claro); color: var(--venda); }
+  .etiqueta.compra { background: var(--compra-claro); color: var(--compra); }
+  .barra { height: 12px; background: var(--venda); border-radius: 6px; }
+  .tabela-rolagem { overflow-x: auto; }
+  .periodos button { margin: 0 6px 6px 0; }
+  .periodos button.ativo { background: var(--principal); color: #fff; }
+  tr.duvida td { background: var(--aviso); }
+  .vazio { text-align: center; color: var(--suave); padding: 30px; }
+</style>
+</head>
+<body>
+<header><h1>📒 Caderno do Box</h1></header>
+<nav>
+  <button data-aba="ler" class="ativo">📷 Ler foto</button>
+  <button data-aba="resumo">💰 Resumo</button>
+  <button data-aba="lancamentos">📋 Lançamentos</button>
+  <button data-aba="config">⚙️ Configurações</button>
+</nav>
+
+<main>
+  <!-- ================= LER FOTO ================= -->
+  <section id="aba-ler" class="aba ativa">
+    <div id="aviso-chave" class="msg info" style="display:none">
+      Antes de usar, coloque a chave da API na aba <b>⚙️ Configurações</b>.
+    </div>
+
+    <div id="msg-ler"></div>
+    <div id="passo-foto" class="cartao">
+      <h2>1. Tire ou escolha a foto da página do caderno</h2>
+      <label class="foto-grande">
+        📷 Tirar foto / escolher fotos
+        <small>Pode escolher várias páginas de uma vez. Boa luz e a página inteira aparecendo.</small>
+        <input id="arquivo" type="file" accept="image/*" multiple hidden>
+      </label>
+      <div id="area-previa" style="display:none; margin-top:14px">
+        <p id="info-fila" style="margin:0 0 8px; font-weight:600"></p>
+        <img id="previa" class="previa" alt="Foto escolhida">
+        <label class="campo" style="margin-top:12px">
+          <span>Quer avisar alguma coisa sobre essa página? (opcional — ex.: "isso é tudo compra", "vendas do sábado")</span>
+          <input id="dica" type="text" style="width:100%" placeholder="Pode deixar em branco">
+        </label>
+        <button id="btn-ler" class="botao">✨ Ler a página</button>
+      </div>
+    </div>
+
+    <div id="passo-lendo" class="cartao carregando" style="display:none">
+      <div class="girando"></div>
+      Lendo as anotações… isso leva uns 30 segundos a 1 minuto.
+    </div>
+
+    <div id="passo-conferir" style="display:none">
+      <div class="cartao">
+        <h2>2. Confira o que foi lido</h2>
+        <p style="margin-top:0">Corrija o que estiver errado e depois clique em <b>Salvar</b>. Os itens em
+          <span style="background:var(--aviso); padding:0 6px; border-radius:4px">amarelo</span> precisam de atenção.</p>
+        <div class="linha">
+          <label class="campo"><span>Data das anotações</span><input id="data-pagina" type="date"></label>
+          <label class="campo" style="flex:1"><span>Título da página</span><input id="titulo-pagina" type="text" style="width:100%"></label>
+        </div>
+        <div class="linha" style="margin-bottom:4px">
+          <span>Marcar todos como:</span>
+          <button class="botao pequeno secundario" onclick="marcarTodos('venda')">🟢 Venda</button>
+          <button class="botao pequeno secundario" onclick="marcarTodos('compra')">🔴 Compra</button>
+        </div>
+        <div id="obs-pagina" class="msg info" style="display:none; margin-top:12px"></div>
+      </div>
+      <div class="linha" style="align-items:flex-start">
+        <div style="flex: 1 1 600px; min-width:0">
+          <div id="itens-lidos"></div>
+          <button class="botao secundario pequeno" onclick="adicionarItem()">➕ Adicionar linha que faltou</button>
+        </div>
+        <details style="flex: 0 1 340px" open>
+          <summary style="cursor:pointer; margin-bottom:8px">Ver a foto</summary>
+          <img id="previa-conferir" class="previa" alt="Foto da página" style="max-height:none">
+        </details>
+      </div>
+      <div class="cartao" style="margin-top:16px">
+        <div id="totais-lidos" style="margin-bottom:12px"></div>
+        <div class="linha">
+          <button id="btn-salvar" class="botao" onclick="salvarPagina()">💾 Salvar tudo</button>
+          <button class="botao secundario" onclick="recomecar()">Cancelar esta página</button>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ================= RESUMO ================= -->
+  <section id="aba-resumo" class="aba">
+    <div class="cartao">
+      <div class="periodos" id="periodos">
+        <button class="botao pequeno secundario" data-p="hoje">Hoje</button>
+        <button class="botao pequeno secundario" data-p="semana">Esta semana</button>
+        <button class="botao pequeno secundario ativo" data-p="mes">Este mês</button>
+        <button class="botao pequeno secundario" data-p="mes-passado">Mês passado</button>
+        <button class="botao pequeno secundario" data-p="ano">Este ano</button>
+        <button class="botao pequeno secundario" data-p="tudo">Tudo</button>
+      </div>
+      <div class="linha">
+        <label class="campo"><span>De</span><input id="r-de" type="date"></label>
+        <label class="campo"><span>Até</span><input id="r-ate" type="date"></label>
+        <button class="botao pequeno" style="margin-bottom:10px" onclick="carregarResumo()">Ver</button>
+      </div>
+    </div>
+    <div id="resumo-conteudo"></div>
+  </section>
+
+  <!-- ================= LANÇAMENTOS ================= -->
+  <section id="aba-lancamentos" class="aba">
+    <div class="cartao">
+      <div class="linha">
+        <label class="campo"><span>De</span><input id="l-de" type="date"></label>
+        <label class="campo"><span>Até</span><input id="l-ate" type="date"></label>
+        <label class="campo"><span>Mostrar</span>
+          <select id="l-tipo"><option value="">Tudo</option><option value="venda">Só vendas</option><option value="compra">Só compras</option></select>
+        </label>
+        <button class="botao pequeno" style="margin-bottom:10px" onclick="carregarLancamentos()">Filtrar</button>
+        <a id="btn-exportar" class="botao pequeno secundario" style="margin-bottom:10px" href="/api/exportar.csv">⬇️ Baixar planilha</a>
+      </div>
+      <details>
+        <summary style="cursor:pointer">➕ Lançar à mão (sem foto)</summary>
+        <div id="form-manual" style="margin-top:10px"></div>
+      </details>
+    </div>
+    <div class="cartao tabela-rolagem" id="lista-lancamentos"></div>
+  </section>
+
+  <!-- ================= CONFIG ================= -->
+  <section id="aba-config" class="aba">
+    <div class="cartao">
+      <h2>Chave da API (leitura das fotos)</h2>
+      <p id="status-chave"></p>
+      <p style="font-size:16px; color:var(--suave)">A leitura das fotos é feita pela inteligência artificial Claude.
+        Crie uma chave em <b>console.anthropic.com</b> → API Keys, coloque créditos na conta e cole a chave aqui.
+        Ela fica guardada só neste computador.</p>
+      <div class="linha">
+        <input id="campo-chave" type="password" placeholder="sk-ant-..." style="flex:1; min-width:240px">
+        <button class="botao" onclick="salvarChave()">Salvar chave</button>
+      </div>
+      <div id="msg-chave" style="margin-top:12px"></div>
+    </div>
+    <div class="cartao">
+      <h2>Usar pelo celular</h2>
+      <p id="endereco-celular"></p>
+    </div>
+    <div class="cartao">
+      <h2>Cópia de segurança</h2>
+      <p style="margin-top:0">Baixe uma cópia de tudo de vez em quando e guarde no pen drive, Google Drive ou WhatsApp.
+        Assim nada se perde se o computador der problema.</p>
+      <a class="botao secundario" href="/api/backup">💾 Baixar cópia de segurança</a>
+    </div>
+    <div class="cartao">
+      <h2>Páginas já lidas</h2>
+      <div id="lista-paginas" class="tabela-rolagem"></div>
+    </div>
+  </section>
+  <p id="versao-rodape" style="color:var(--suave); font-size:13px; text-align:center; margin-top:30px"></p>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const brl = n => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const qtdFmt = n => (Number(n) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const hojeISO = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const dataBR = s => s ? s.split('-').reverse().join('/') : '';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const NOMES_PAG = { dinheiro: '💵 Dinheiro', pix: '⚡ Pix', cartao_credito: '💳 Crédito', cartao_debito: '💳 Débito',
+                    cartao: '💳 Cartão', nao_informado: '— Não anotado' };
+
+async function api(url, opcoes = {}) {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opcoes });
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(dados.erro || 'Algo deu errado. Tente de novo.');
+  return dados;
+}
+function mensagem(alvo, tipo, texto) {
+  $(alvo).innerHTML = texto ? `<div class="msg ${tipo}">${texto}</div>` : '';
+  if (texto && alvo === '#msg-ler') $(alvo).scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ---------- abas
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => abrirAba(b.dataset.aba));
+function abrirAba(nome) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('ativo', b.dataset.aba === nome));
+  document.querySelectorAll('.aba').forEach(a => a.classList.toggle('ativa', a.id === 'aba-' + nome));
+  if (nome === 'resumo') carregarResumo();
+  if (nome === 'lancamentos') carregarLancamentos();
+  if (nome === 'config') carregarConfig();
+}
+
+// ---------- ler foto
+let fotoAtual = null;   // {base64, media_type, url}
+let fila = [], totalFila = 0, posFila = 0;
+let leitura = null;     // {foto, itens:[...]}
+
+$('#arquivo').onchange = e => {
+  fila = Array.from(e.target.files); totalFila = fila.length; posFila = 0;
+  mensagem('#msg-ler', '', '');
+  proximaDaFila(false);
+};
+
+async function proximaDaFila(lerJa) {
+  const arq = fila.shift();
+  if (!arq) return false;
+  posFila++;
+  try {
+    fotoAtual = await prepararFoto(arq);
+  } catch (err) {
+    mensagem('#msg-ler', 'erro', `Não consegui abrir a foto "${esc(arq.name)}". Pulando para a próxima.`);
+    return proximaDaFila(lerJa);
+  }
+  $('#previa').src = fotoAtual.url;
+  $('#info-fila').textContent = totalFila > 1 ? `Página ${posFila} de ${totalFila}` : '';
+  $('#area-previa').style.display = 'block';
+  $('#passo-foto').style.display = 'block';
+  if (lerJa) $('#btn-ler').click();
+  return true;
+}
+
+// reduz a foto para no máximo 2000px (fica mais rápido e cabe no limite da leitura)
+function prepararFoto(arquivo) {
+  return new Promise((ok, falha) => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 2000, escala = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.88);
+      URL.revokeObjectURL(img.src);
+      ok({ url, base64: url.split(',')[1], media_type: 'image/jpeg' });
+    };
+    img.onerror = falha;
+    img.src = URL.createObjectURL(arquivo);
+  });
+}
+
+$('#btn-ler').onclick = async () => {
+  if (!fotoAtual) return;
+  $('#passo-foto').style.display = 'none';
+  $('#passo-lendo').style.display = 'block';
+  mensagem('#msg-ler', '', '');
+  try {
+    leitura = await api('/api/ler', { method: 'POST', body: JSON.stringify({
+      imagem: fotoAtual.base64, media_type: fotoAtual.media_type, dica: $('#dica').value }) });
+    mostrarConferencia();
+  } catch (err) {
+    $('#passo-foto').style.display = 'block';
+    mensagem('#msg-ler', 'erro', esc(err.message));
+  } finally { $('#passo-lendo').style.display = 'none'; }
+};
+
+function mostrarConferencia() {
+  $('#data-pagina').value = leitura.data_pagina || hojeISO();
+  $('#titulo-pagina').value = leitura.titulo_pagina || '';
+  const obs = $('#obs-pagina');
+  obs.style.display = leitura.observacoes ? 'block' : 'none';
+  obs.textContent = leitura.observacoes ? '📝 ' + leitura.observacoes : '';
+  if (!leitura.data_pagina) obs.insertAdjacentHTML('beforeend', '');
+  $('#previa-conferir').src = fotoAtual.url;
+  desenharItens();
+  $('#passo-conferir').style.display = 'block';
+  if (!leitura.itens.length) mensagem('#msg-ler', 'info', 'Não encontrei nenhum lançamento nessa foto. Você pode adicionar à mão.');
+  else if (leitura.repetidos >= Math.max(2, leitura.itens.length / 2))
+    mensagem('#msg-ler', 'erro', `⚠️ Atenção: ${leitura.repetidos} dos ${leitura.itens.length} itens já estão salvos. Parece que esta página já foi lida antes. Se for, clique em Cancelar para não contar duas vezes.`);
+}
+
+function opcoesPagamento(atual) {
+  return Object.entries(NOMES_PAG).map(([v, t]) => `<option value="${v}" ${v === atual ? 'selected' : ''}>${t}</option>`).join('');
+}
+
+function desenharItens() {
+  $('#itens-lidos').innerHTML = leitura.itens.map((it, i) => {
+    const semPreco = !Number(it.valor_total);
+    const alerta = [it.duvida, semPreco && !it.duvida ? 'sem preço anotado' : ''].filter(Boolean).join(' · ');
+    return `<div class="item ${it.tipo} ${alerta ? 'duvidoso' : ''}">
+      <div class="grade">
+        <label><span>Tipo</span><select onchange="mudar(${i},'tipo',this.value)">
+          <option value="venda" ${it.tipo === 'venda' ? 'selected' : ''}>🟢 Venda</option>
+          <option value="compra" ${it.tipo === 'compra' ? 'selected' : ''}>🔴 Compra</option></select></label>
+        <label class="largo"><span>O quê</span><input value="${esc(it.descricao)}" onchange="mudar(${i},'descricao',this.value)"></label>
+        <label><span>Qtd.</span><input type="number" min="0" step="any" value="${it.quantidade}" onchange="mudar(${i},'quantidade',this.value)"></label>
+        <label><span>Preço un. (R$)</span><input type="number" min="0" step="0.01" value="${it.valor_unitario}" onchange="mudar(${i},'valor_unitario',this.value)"></label>
+        <label><span>Total (R$)</span><input type="number" min="0" step="0.01" value="${it.valor_total}" onchange="mudar(${i},'valor_total',this.value)"></label>
+        <label><span>Pagamento</span><select onchange="mudar(${i},'pagamento',this.value)">${opcoesPagamento(it.pagamento)}</select></label>
+        <button class="remover" title="Remover esta linha" onclick="removerItem(${i})">✖</button>
+      </div>
+      ${it.texto_original ? `<div class="original">No caderno: “${esc(it.texto_original)}”</div>` : ''}
+      ${alerta ? `<div class="alerta">⚠️ Conferir: ${esc(alerta)}</div>` : ''}
+    </div>`;
+  }).join('');
+  atualizarTotaisLidos();
+}
+
+function mudar(i, campo, valor) {
+  const it = leitura.itens[i];
+  if (['quantidade', 'valor_unitario', 'valor_total'].includes(campo)) valor = Number(valor) || 0;
+  it[campo] = valor;
+  if (campo === 'quantidade' || campo === 'valor_unitario') it.valor_total = Math.round(it.quantidade * it.valor_unitario * 100) / 100;
+  if (campo === 'valor_total' && it.quantidade) it.valor_unitario = Math.round(it.valor_total / it.quantidade * 100) / 100;
+  if (campo !== 'tipo' && campo !== 'pagamento') it.duvida = '';   // conferido pela pessoa
+  desenharItens();
+}
+function removerItem(i) { leitura.itens.splice(i, 1); desenharItens(); }
+function adicionarItem() {
+  leitura.itens.push({ tipo: leitura.itens.at(-1)?.tipo || 'venda', descricao: '', quantidade: 1, valor_unitario: 0,
+                       valor_total: 0, pagamento: 'nao_informado', texto_original: '', duvida: '' });
+  desenharItens();
+}
+function marcarTodos(tipo) { leitura.itens.forEach(it => it.tipo = tipo); desenharItens(); }
+
+function atualizarTotaisLidos() {
+  const v = leitura.itens.filter(i => i.tipo === 'venda').reduce((s, i) => s + Number(i.valor_total), 0);
+  const c = leitura.itens.filter(i => i.tipo === 'compra').reduce((s, i) => s + Number(i.valor_total), 0);
+  $('#totais-lidos').innerHTML = `<b>${leitura.itens.length}</b> linhas · Vendas: <b class="verde">${brl(v)}</b> · Compras: <b class="vermelho">${brl(c)}</b>`;
+}
+
+async function salvarPagina() {
+  if (leitura.itens.some(i => !i.descricao.trim())) return mensagem('#msg-ler', 'erro', 'Tem linha sem descrição. Preencha ou remova.');
+  $('#btn-salvar').disabled = true;
+  try {
+    const r = await api('/api/salvar', { method: 'POST', body: JSON.stringify({
+      foto: leitura.foto, data: $('#data-pagina').value, titulo: $('#titulo-pagina').value,
+      observacoes: leitura.observacoes, itens: leitura.itens }) });
+    const faltam = fila.length;
+    recomecar(true);
+    mensagem('#msg-ler', 'ok', `✅ Pronto! ${r.salvos} lançamentos salvos.` + (faltam ? ` Lendo a próxima página…` : ' Pode ler a próxima página.'));
+    if (faltam) proximaDaFila(true);
+  } catch (err) { mensagem('#msg-ler', 'erro', esc(err.message)); }
+  finally { $('#btn-salvar').disabled = false; }
+}
+
+function recomecar(manterFila) {
+  leitura = null; fotoAtual = null;
+  if (!manterFila && fila.length) { $('#passo-conferir').style.display = 'none'; mensagem('#msg-ler', '', ''); proximaDaFila(false); return; }
+  $('#arquivo').value = ''; $('#dica').value = '';
+  $('#area-previa').style.display = 'none';
+  $('#passo-conferir').style.display = 'none';
+  $('#passo-foto').style.display = 'block';
+  mensagem('#msg-ler', '', '');
+}
+
+// ---------- resumo
+function periodo(p) {
+  const h = new Date(); const iso = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  if (p === 'hoje') return [iso(h), iso(h)];
+  if (p === 'semana') { const d = new Date(h); d.setDate(h.getDate() - ((h.getDay() + 6) % 7)); return [iso(d), iso(h)]; }
+  if (p === 'mes') return [iso(new Date(h.getFullYear(), h.getMonth(), 1)), iso(h)];
+  if (p === 'mes-passado') return [iso(new Date(h.getFullYear(), h.getMonth() - 1, 1)), iso(new Date(h.getFullYear(), h.getMonth(), 0))];
+  if (p === 'ano') return [iso(new Date(h.getFullYear(), 0, 1)), iso(h)];
+  return ['', ''];
+}
+document.querySelectorAll('#periodos button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#periodos button').forEach(x => x.classList.toggle('ativo', x === b));
+  [$('#r-de').value, $('#r-ate').value] = periodo(b.dataset.p);
+  carregarResumo();
+});
+[$('#r-de').value, $('#r-ate').value] = periodo('mes');
+
+async function carregarResumo() {
+  const q = new URLSearchParams({ de: $('#r-de').value, ate: $('#r-ate').value });
+  let r;
+  try { r = await api('/api/resumo?' + q); } catch (e) { $('#resumo-conteudo').innerHTML = `<div class="msg erro">${esc(e.message)}</div>`; return; }
+  if (!r.n_vendas && !r.n_compras) { $('#resumo-conteudo').innerHTML = '<div class="cartao vazio">Nada lançado nesse período ainda.</div>'; return; }
+  const lucrou = r.resultado >= 0;
+  const maxPag = Math.max(...r.por_pagamento.map(p => p.total), 1);
+  const vendidos = r.por_produto.filter(p => p.total_vendido > 0 || p.qtd_vendida > 0);
+  const comprados = r.por_produto.filter(p => p.total_gasto > 0 || p.qtd_comprada > 0).sort((a, b) => b.total_gasto - a.total_gasto);
+  $('#resumo-conteudo').innerHTML = `
+    ${r.pendentes ? `<div class="msg info">⚠️ ${r.pendentes} lançamento(s) estão sem preço ou marcados para conferir. Veja na aba Lançamentos.</div>` : ''}
+    <div class="numeros">
+      <div class="numero"><div class="rotulo">Vendeu</div><div class="valor verde">${brl(r.vendas)}</div>
+        <div class="det">${r.n_vendas} lançamentos · ${qtdFmt(r.pecas_vendidas)} peças</div></div>
+      <div class="numero"><div class="rotulo">Gastou em compras</div><div class="valor vermelho">${brl(r.compras)}</div>
+        <div class="det">${r.n_compras} lançamentos</div></div>
+      <div class="numero"><div class="rotulo">Lucro nas vendas</div>
+        <div class="valor ${r.lucro_vendas >= 0 ? 'verde' : 'vermelho'}">${brl(r.lucro_vendas)}</div>
+        <div class="det">O que vendeu menos o que as peças custaram${r.vendas_sem_custo ? `<br>⚠️ ${brl(r.vendas_sem_custo)} em vendas de peças sem preço de compra anotado (não entram no lucro)` : ''}</div></div>
+      <div class="numero"><div class="rotulo">Saldo do caixa</div>
+        <div class="valor ${lucrou ? 'verde' : 'vermelho'}">${lucrou ? '' : '−'}${brl(Math.abs(r.resultado))}</div>
+        <div class="det">Tudo que entrou menos tudo que saiu.${lucrou ? '' : ' Negativo é normal quando ela comprou mercadoria para repor o estoque.'}</div></div>
+    </div>
+    ${r.por_pagamento.length ? `<div class="cartao"><h2>Vendas por forma de pagamento</h2>
+      <table>${r.por_pagamento.map(p => `<tr><td style="width:150px">${NOMES_PAG[p.pagamento] || p.pagamento}</td>
+        <td><div class="barra" style="width:${(p.total / maxPag * 100).toFixed(0)}%"></div></td>
+        <td class="num"><b>${brl(p.total)}</b></td><td class="num">${p.n}x</td></tr>`).join('')}</table></div>` : ''}
+    ${r.por_mes.length > 1 ? `<div class="cartao"><h2>Mês a mês</h2><table>
+      <tr><th>Mês</th><th class="num">Vendas</th><th class="num">Gastos</th><th class="num">Resultado</th></tr>
+      ${r.por_mes.map(m => `<tr><td>${m.mes.split('-').reverse().join('/')}</td><td class="num verde">${brl(m.vendas)}</td>
+        <td class="num vermelho">${brl(m.compras)}</td><td class="num"><b class="${m.vendas - m.compras >= 0 ? 'verde' : 'vermelho'}">${brl(m.vendas - m.compras)}</b></td></tr>`).join('')}
+    </table></div>` : ''}
+    ${vendidos.length ? `<div class="cartao tabela-rolagem"><h2>O que mais vendeu</h2><table>
+      <tr><th>Produto</th><th class="num">Qtd. vendida</th><th class="num">Total vendido</th><th class="num">Custo da peça</th><th class="num">Lucro</th></tr>
+      ${vendidos.map(p => `<tr><td>${esc(p.descricao)}</td><td class="num">${qtdFmt(p.qtd_vendida)}</td><td class="num"><b>${brl(p.total_vendido)}</b></td>
+        <td class="num">${p.custo_medio == null ? '<small>sem compra anotada</small>' : brl(p.custo_medio)}</td>
+        <td class="num">${p.lucro == null ? '—' : `<b class="${p.lucro >= 0 ? 'verde' : 'vermelho'}">${brl(p.lucro)}</b>`}</td></tr>`).join('')}
+    </table></div>` : ''}
+    ${comprados.length ? `<div class="cartao tabela-rolagem"><h2>No que gastou</h2><table>
+      <tr><th>Produto / material</th><th class="num">Qtd. comprada</th><th class="num">Total gasto</th><th class="num">Ainda tem (estoque)</th></tr>
+      ${comprados.map(p => `<tr><td>${esc(p.descricao)}</td><td class="num">${qtdFmt(p.qtd_comprada)}</td><td class="num"><b>${brl(p.total_gasto)}</b></td>
+        <td class="num">${p.estoque > 0 ? qtdFmt(p.estoque) : '<span class="vermelho">acabou</span>'}</td></tr>`).join('')}
+    </table></div>` : ''}`;
+}
+
+// ---------- lançamentos
+function linhaFormulario(it, idSufixo) {
+  return `<div class="linha">
+    <label class="campo"><span>Data</span><input id="m-data${idSufixo}" type="date" value="${it.data || hojeISO()}"></label>
+    <label class="campo"><span>Tipo</span><select id="m-tipo${idSufixo}">
+      <option value="venda" ${it.tipo === 'venda' ? 'selected' : ''}>🟢 Venda</option>
+      <option value="compra" ${it.tipo === 'compra' ? 'selected' : ''}>🔴 Compra</option></select></label>
+    <label class="campo" style="flex:1; min-width:180px"><span>O quê</span><input id="m-desc${idSufixo}" style="width:100%" value="${esc(it.descricao || '')}"></label>
+    <label class="campo"><span>Qtd.</span><input id="m-qtd${idSufixo}" type="number" step="any" style="width:80px" value="${it.quantidade ?? 1}"></label>
+    <label class="campo"><span>Total (R$)</span><input id="m-total${idSufixo}" type="number" step="0.01" style="width:110px" value="${it.valor_total ?? ''}"></label>
+    <label class="campo"><span>Pagamento</span><select id="m-pag${idSufixo}">${opcoesPagamento(it.pagamento || 'nao_informado')}</select></label>
+  </div>`;
+}
+function lerFormulario(s) {
+  const qtd = Number($('#m-qtd' + s).value) || 1, total = Number($('#m-total' + s).value) || 0;
+  return { data: $('#m-data' + s).value, tipo: $('#m-tipo' + s).value, descricao: $('#m-desc' + s).value,
+           quantidade: qtd, valor_total: total, valor_unitario: Math.round(total / qtd * 100) / 100,
+           pagamento: $('#m-pag' + s).value, duvida: '' };
+}
+$('#form-manual').innerHTML = linhaFormulario({}, '') + '<button class="botao pequeno" onclick="salvarManual()">Salvar lançamento</button> <span id="msg-manual"></span>';
+
+async function salvarManual() {
+  try { await api('/api/lancamento', { method: 'POST', body: JSON.stringify(lerFormulario('')) });
+        $('#m-desc').value = ''; $('#m-total').value = ''; $('#msg-manual').textContent = '✅ Salvo';
+        carregarLancamentos(); }
+  catch (e) { $('#msg-manual').textContent = '❌ ' + e.message; }
+}
+
+let listaAtual = [];
+async function carregarLancamentos() {
+  const q = new URLSearchParams({ de: $('#l-de').value, ate: $('#l-ate').value, tipo: $('#l-tipo').value });
+  $('#btn-exportar').href = '/api/exportar.csv?' + q;
+  listaAtual = await api('/api/lancamentos?' + q);
+  if (!listaAtual.length) { $('#lista-lancamentos').innerHTML = '<div class="vazio">Nenhum lançamento ainda.</div>'; return; }
+  $('#lista-lancamentos').innerHTML = `<table>
+    <tr><th>Data</th><th>Tipo</th><th>O quê</th><th class="num">Qtd.</th><th class="num">Un.</th><th class="num">Total</th><th>Pagamento</th><th></th></tr>
+    ${listaAtual.map((l, i) => `<tr class="${l.duvida || !l.valor_total ? 'duvida' : ''}" id="lin-${l.id}">
+      <td>${dataBR(l.data)}</td><td><span class="etiqueta ${l.tipo}">${l.tipo === 'venda' ? 'Venda' : 'Compra'}</span></td>
+      <td>${esc(l.descricao)}${l.duvida ? `<br><small>⚠️ ${esc(l.duvida)}</small>` : ''}${!l.valor_total ? '<br><small>⚠️ sem preço</small>' : ''}</td>
+      <td class="num">${qtdFmt(l.quantidade)}</td><td class="num">${brl(l.valor_unitario)}</td><td class="num"><b>${brl(l.valor_total)}</b></td>
+      <td>${NOMES_PAG[l.pagamento] || ''}</td>
+      <td style="white-space:nowrap"><button class="botao pequeno secundario" onclick="editar(${i})">✏️</button>
+        <button class="botao pequeno secundario" onclick="apagar(${l.id})">🗑️</button></td></tr>`).join('')}
+  </table>`;
+}
+function editar(i) {
+  const l = listaAtual[i];
+  const tr = $('#lin-' + l.id);
+  tr.innerHTML = `<td colspan="8">${linhaFormulario(l, '-e')}
+    <button class="botao pequeno" onclick="salvarEdicao(${l.id})">Salvar</button>
+    <button class="botao pequeno secundario" onclick="carregarLancamentos()">Cancelar</button></td>`;
+}
+async function salvarEdicao(id) {
+  try { await api('/api/lancamento/' + id, { method: 'PUT', body: JSON.stringify(lerFormulario('-e')) }); carregarLancamentos(); }
+  catch (e) { alert(e.message); }
+}
+async function apagar(id) {
+  if (!confirm('Apagar este lançamento? Não dá para desfazer.')) return;
+  await api('/api/lancamento/' + id, { method: 'DELETE' }); carregarLancamentos();
+}
+
+// ---------- config
+async function carregarConfig() {
+  const c = await api('/api/config');
+  $('#aviso-chave').style.display = c.tem_chave ? 'none' : 'block';
+  $('#status-chave').innerHTML = c.tem_chave ? '✅ Chave configurada.' : '❌ Nenhuma chave configurada ainda.';
+  $('#endereco-celular').innerHTML = c.endereco_celular
+    ? `Com o celular no <b>mesmo Wi-Fi</b> deste computador, abra o navegador do celular e digite:<br><b style="font-size:22px">${esc(c.endereco_celular)}</b><br><small>O computador precisa estar ligado com o programa aberto.</small>`
+    : 'Não encontrei a rede deste computador.';
+  $('#versao-rodape').textContent = 'Versão ' + c.versao + ' · o programa se atualiza sozinho quando é aberto com internet';
+  const pags = await api('/api/paginas');
+  $('#lista-paginas').innerHTML = pags.length ? `<table><tr><th>Lida em</th><th>Título</th><th class="num">Itens</th><th>Foto</th></tr>
+    ${pags.map(p => `<tr><td>${dataBR(p.criado_em.slice(0, 10))}</td><td>${esc(p.titulo)}</td><td class="num">${p.n_itens}</td>
+      <td>${p.foto ? `<a href="/fotos/${encodeURIComponent(p.foto)}" target="_blank">ver foto</a>` : ''}</td></tr>`).join('')}</table>`
+    : '<div class="vazio">Nenhuma página lida ainda.</div>';
+}
+async function salvarChave() {
+  try { await api('/api/config', { method: 'POST', body: JSON.stringify({ api_key: $('#campo-chave').value }) });
+        $('#campo-chave').value = ''; mensagem('#msg-chave', 'ok', 'Chave salva!'); carregarConfig(); }
+  catch (e) { mensagem('#msg-chave', 'erro', esc(e.message)); }
+}
+
+carregarConfig();
+</script>
+</body>
+</html>
