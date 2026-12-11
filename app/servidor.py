@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from avaliacao import TrocaDeModelo
 from relatos import Relatos, comparar
 
 VERSAO = "dev"  # o lançador (iniciar.py) preenche com a versão em uso
@@ -83,6 +84,12 @@ def preparar_banco():
             );
             """
         )
+        # colunas novas em bancos de versões anteriores
+        for tabela, coluna, tipo in (("paginas", "leitura_ia", "TEXT"), ("paginas", "modelo", "TEXT"),
+                                     ("aprendizado", "pagina_id", "INTEGER")):
+            existentes = {r[1] for r in con.execute(f"PRAGMA table_info({tabela})")}
+            if coluna not in existentes:
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
 
 
 def ler_config():
@@ -100,6 +107,15 @@ def salvar_config(cfg):
 
 
 RELATOS = Relatos(PASTA_DADOS, PASTA_FOTOS, lambda: ler_config(), lambda: VERSAO)
+
+
+def _ler_foto(*args, **kw):
+    from leitor import ler_foto
+    return ler_foto(*args, **kw)
+
+
+TROCA = TrocaDeModelo(conectar, lambda: ler_config(), lambda c: salvar_config(c), lambda: chave_api(),
+                      _ler_foto, lambda pid: exemplos_aprendidos(pid), PASTA_FOTOS, RELATOS)
 
 
 def chave_api():
@@ -161,7 +177,7 @@ def chave_produto(nome):
 MAX_EXEMPLOS = 80
 
 
-def guardar_aprendizado(con, corpo, itens_finais_brutos):
+def guardar_aprendizado(con, corpo, itens_finais_brutos, pagina_id=None):
     """Transforma as correções desta página em exemplos para as próximas leituras."""
     leitura = corpo.get("leitura_ia") or {}
     itens_ia = leitura.get("itens") or []
@@ -187,27 +203,35 @@ def guardar_aprendizado(con, corpo, itens_finais_brutos):
         if predominante != max(set(tipos_ia), key=tipos_ia.count):  # só se a IA tinha errado o tipo
             linhas.append(("titulo", titulo, {"certo": {"tipo": predominante}}))
     for tipo, texto, dados in linhas:
-        # mesma linha corrigida de novo: vale a correção mais recente
-        con.execute("DELETE FROM aprendizado WHERE tipo = ? AND texto_original = ?", (tipo, texto))
-        con.execute("INSERT INTO aprendizado (tipo, texto_original, dados, criado_em) VALUES (?,?,?,?)",
-                    (tipo, texto, json.dumps(dados, ensure_ascii=False), agora))
+        con.execute("INSERT INTO aprendizado (tipo, texto_original, dados, criado_em, pagina_id) VALUES (?,?,?,?,?)",
+                    (tipo, texto, json.dumps(dados, ensure_ascii=False), agora, pagina_id))
 
 
 def contar_exemplos():
     with conectar() as con:
-        return con.execute("SELECT COUNT(*) FROM aprendizado").fetchone()[0]
+        return con.execute("SELECT COUNT(DISTINCT tipo || '|' || texto_original) FROM aprendizado").fetchone()[0]
 
 
-def exemplos_aprendidos():
+def exemplos_aprendidos(antes_da_pagina=None):
+    """Exemplos para a leitura. Com antes_da_pagina, só o que já se sabia antes daquela página (avaliação justa).
+    Se a mesma linha foi ensinada mais de uma vez, vale a mais recente."""
     with conectar() as con:
-        linhas = con.execute(
-            "SELECT tipo, texto_original, dados FROM aprendizado ORDER BY id DESC LIMIT ?", (MAX_EXEMPLOS,)).fetchall()
-    exemplos = []
-    for r in reversed(linhas):
+        if antes_da_pagina is None:
+            linhas = con.execute("SELECT tipo, texto_original, dados FROM aprendizado ORDER BY id DESC").fetchall()
+        else:
+            linhas = con.execute("SELECT tipo, texto_original, dados FROM aprendizado WHERE pagina_id < ? "
+                                 "ORDER BY id DESC", (antes_da_pagina,)).fetchall()
+    vistos, exemplos = set(), []
+    for r in linhas:
+        if (r["tipo"], r["texto_original"]) in vistos:
+            continue
+        vistos.add((r["tipo"], r["texto_original"]))
         e = json.loads(r["dados"])
         e.update(tipo=r["tipo"], texto_original=r["texto_original"])
         exemplos.append(e)
-    return exemplos
+        if len(exemplos) >= MAX_EXEMPLOS:
+            break
+    return list(reversed(exemplos))
 
 
 def contar_repetidos(itens):
@@ -365,7 +389,8 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._json({"tem_chave": bool(chave_api()), "endereco_celular": endereco_rede(),
                                    "versao": VERSAO, "relatos_ativos": RELATOS.ativo(),
                                    "relatos_pendentes": RELATOS.quantos_pendentes(),
-                                   "exemplos_aprendidos": contar_exemplos()})
+                                   "exemplos_aprendidos": contar_exemplos(),
+                                   "modelo_leitura": ler_config().get("modelo") or "claude-opus-5-5"})
             if url.path == "/api/lancamentos":
                 where, args = filtro_periodo(qs)
                 with conectar() as con:
@@ -501,9 +526,13 @@ class Manipulador(BaseHTTPRequestHandler):
         foto = Path(str(corpo.get("foto", ""))).name or None
         agora = datetime.now().isoformat(timespec="seconds")
         with _trava_banco, conectar() as con:
+            leitura = corpo.get("leitura_ia") or {}
+            leitura_guardada = json.dumps({"itens": leitura.get("itens", []), "titulo_pagina": leitura.get("titulo_pagina", ""),
+                                           "data_pagina": leitura.get("data_pagina", "")}, ensure_ascii=False) if leitura else None
             cur = con.execute(
-                "INSERT INTO paginas (foto, titulo, observacoes, criado_em) VALUES (?,?,?,?)",
-                (foto, str(corpo.get("titulo", ""))[:200], str(corpo.get("observacoes", ""))[:1000], agora))
+                "INSERT INTO paginas (foto, titulo, observacoes, criado_em, leitura_ia, modelo) VALUES (?,?,?,?,?,?)",
+                (foto, str(corpo.get("titulo", ""))[:200], str(corpo.get("observacoes", ""))[:1000], agora,
+                 leitura_guardada, leitura.get("modelo")))
             pagina_id = cur.lastrowid
             con.executemany(
                 """INSERT INTO lancamentos (pagina_id, data, tipo, descricao, quantidade, valor_unitario,
@@ -512,10 +541,11 @@ class Manipulador(BaseHTTPRequestHandler):
                   i["valor_total"], i["pagamento"], i["texto_original"], i["duvida"], agora) for i in itens])
             try:
                 guardar_aprendizado(con, corpo, [{**limpo, "_orig": bruto.get("_orig")}
-                                                 for limpo, bruto in zip(itens, itens_brutos)])
+                                                 for limpo, bruto in zip(itens, itens_brutos)], pagina_id)
             except Exception:  # noqa: BLE001 - aprendizado nunca pode impedir de salvar
                 pass
         RELATOS.relatar_pagina(corpo, [{**limpo, "_orig": bruto.get("_orig")} for limpo, bruto in zip(itens, itens_brutos)], foto)
+        TROCA.em_segundo_plano()
         return self._json({"ok": True, "salvos": len(itens), "pagina_id": pagina_id})
 
     def _novo(self, corpo):
@@ -594,6 +624,7 @@ def main():
     print("  Para fechar, feche esta janela.")
     print("=" * 60)
     RELATOS.enviar_em_segundo_plano()  # manda o que ficou pendente de outras vezes
+    TROCA.em_segundo_plano()
     if "--sem-navegador" not in sys.argv:
         threading.Timer(1.0, lambda: webbrowser.open(local)).start()
     try:

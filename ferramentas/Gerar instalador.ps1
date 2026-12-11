@@ -15,6 +15,7 @@ $dados = @(
   "--add-data", "$app\servidor.py;programa",
   "--add-data", "$app\leitor.py;programa",
   "--add-data", "$app\relatos.py;programa",
+  "--add-data", "$app\avaliacao.py;programa",
   "--add-data", "$app\aprendizado.md;programa",
   "--add-data", "$app\versao.txt;programa",
   "--add-data", "$app\web;programa\web"
@@ -22,7 +23,7 @@ $dados = @(
 # chave da API e token dos relatos vão dentro do .exe (arquivos que nunca vão para o GitHub)
 $embutido = [ordered]@{}
 $arqChave = Join-Path $PSScriptRoot "chave-api.txt"
-$chave = if (Test-Path $arqChave) { (Get-Content $arqChave -Raw).Trim() } else { "" }
+$chave = if (Test-Path $arqChave) { "$(Get-Content $arqChave -Raw)".Trim() } else { "" }
 if ($chave) {
   if ($chave -notmatch '^sk-ant-') { throw "chave-api.txt não contém uma chave válida (deve começar com sk-ant-)." }
   $embutido.api_key = $chave
@@ -31,7 +32,7 @@ if ($chave) {
   Write-Host "AVISO: chave-api.txt vazio - ela vai precisar colar a chave em Configurações." -ForegroundColor Yellow
 }
 $arqToken = Join-Path $PSScriptRoot "token-relatos.txt"
-$token = if (Test-Path $arqToken) { (Get-Content $arqToken -Raw).Trim() } else { "" }
+$token = if (Test-Path $arqToken) { "$(Get-Content $arqToken -Raw)".Trim() } else { "" }
 if ($token) {
   if ($token -notmatch '^github_pat_') { throw "token-relatos.txt deve conter um token fine-grained do GitHub (começa com github_pat_)." }
   $embutido.token_relatos = $token

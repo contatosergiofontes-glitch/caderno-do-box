@@ -15,11 +15,11 @@ import argparse
 import json
 import sys
 import unicodedata
-from difflib import SequenceMatcher
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "app"))
+import avaliacao  # noqa: E402
 import leitor  # noqa: E402
 
 PASTA = RAIZ / "relatos"
@@ -51,36 +51,8 @@ def exemplos_de(relatos):
     return ex[-80:]
 
 
-def igual_num(a, b):
-    return abs(float(a or 0) - float(b or 0)) < 0.01
-
-
 def pontuar(lidos, gabarito):
-    """Casa cada linha do gabarito com a linha lida mais parecida e conta acertos."""
-    livres = list(range(len(lidos)))
-    certas = 0
-    erros = []
-    for g in gabarito:
-        melhor, nota = None, 0.0
-        for i in livres:
-            n = SequenceMatcher(None, norm(g["descricao"]), norm(lidos[i]["descricao"])).ratio()
-            if n > nota:
-                melhor, nota = i, n
-        if melhor is None or nota < 0.6:
-            erros.append(f"faltou: {g['descricao']}")
-            continue
-        livres.remove(melhor)
-        li = lidos[melhor]
-        problemas = [c for c in ("quantidade", "valor_total") if not igual_num(li.get(c), g.get(c))]
-        if li.get("tipo") != g.get("tipo"):
-            problemas.append("tipo")
-        if (g.get("pagamento") or "nao_informado") != (li.get("pagamento") or "nao_informado"):
-            problemas.append("pagamento")
-        if problemas:
-            erros.append(f"{g['descricao']}: errou {', '.join(problemas)}")
-        else:
-            certas += 1
-    extras = len(livres)
+    certas, _, extras, erros = avaliacao.pontuar(lidos, gabarito)
     return certas, erros, extras
 
 

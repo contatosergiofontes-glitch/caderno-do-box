@@ -563,6 +563,7 @@ async function carregarConfig() {
     ? `Com o celular no <b>mesmo Wi-Fi</b> deste computador, abra o navegador do celular e digite:<br><b style="font-size:22px">${esc(c.endereco_celular)}</b><br><small>O computador precisa estar ligado com o programa aberto.</small>`
     : 'Não encontrei a rede deste computador.';
   $('#versao-rodape').textContent = 'Versão ' + c.versao + ' · o programa se atualiza sozinho quando é aberto com internet'
+    + ' · leitura: ' + (c.modelo_leitura.includes('sonnet') ? 'Sonnet' : c.modelo_leitura.includes('opus') ? 'Opus' : c.modelo_leitura)
     + (c.exemplos_aprendidos ? ` · já aprendeu ${c.exemplos_aprendidos} jeitos de escrever` : '')
     + (c.relatos_ativos ? ' · relatos de melhoria ativos' + (c.relatos_pendentes ? ` (${c.relatos_pendentes} aguardando internet)` : '') : '');
   const pags = await api('/api/paginas');

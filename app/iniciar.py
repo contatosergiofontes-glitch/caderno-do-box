@@ -10,7 +10,7 @@ Assim, atualizações do programa não exigem mandar um .exe novo - só quando m
 # Estes imports existem para o PyInstaller incluir no .exe tudo que o programa usa
 # (o código do programa é carregado de arquivo, então o PyInstaller não o enxerga sozinho).
 import base64, csv, io, json, os, shutil, socket, sqlite3, sys, tempfile, threading  # noqa: E401,F401
-import traceback, unicodedata, uuid, webbrowser, zipfile  # noqa: E401,F401
+import traceback, unicodedata, uuid, webbrowser, zipfile, difflib, re  # noqa: E401,F401
 import http.server, urllib.parse, urllib.request  # noqa: E401,F401
 from datetime import date, datetime  # noqa: F401
 from pathlib import Path
@@ -151,7 +151,7 @@ def main():
         # versão baixada com defeito: volta para a que veio no .exe
         traceback.print_exc()
         print("\n  A versão baixada deu erro. Abrindo a versão original do programa...")
-        for nome in ("servidor", "leitor", "relatos"):
+        for nome in ("servidor", "leitor", "relatos", "avaliacao"):
             sys.modules.pop(nome, None)
         sys.path.remove(str(pasta))
         shutil.rmtree(PASTA_BAIXADA, ignore_errors=True)
