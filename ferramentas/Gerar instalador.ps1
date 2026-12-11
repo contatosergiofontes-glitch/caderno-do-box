@@ -48,10 +48,16 @@ if ($embutido.Count) {
   $dados += @("--add-data", "$chaveTmp;.")
 }
 
+# bibliotecas que vêm junto por tabela mas o programa não usa (deixa o .exe menor)
+$excluir = @()
+foreach ($m in "setuptools","pkg_resources","aiohttp","click","multiprocessing","pydoc_data","pydoc","tkinter",
+               "unittest","lib2to3","pip","packaging","IPython","matplotlib","numpy","boto3","botocore",
+               "google","azure","websockets","test") { $excluir += @("--exclude-module", $m) }
+
 Push-Location $build
 try {
   python -m PyInstaller --noconfirm --clean --onefile --name "Caderno do Box" `
-    --collect-submodules anthropic @dados "$app\iniciar.py"
+    --collect-submodules anthropic @dados @excluir "$app\iniciar.py"
 } finally {
   Pop-Location
   if ($chaveTmp) { Remove-Item $chaveTmp -Force -ErrorAction SilentlyContinue }
