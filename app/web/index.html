@@ -103,6 +103,10 @@
 </nav>
 
 <main>
+  <div id="aviso-atualizado" class="msg ok" style="display:none; font-size:18px">
+    ✨ O programa foi atualizado. Aperte <b>F5</b> ou clique aqui:
+    <button class="botao" style="margin-left:8px" onclick="location.reload()">Atualizar a tela</button>
+  </div>
   <!-- ================= LER FOTO ================= -->
   <section id="aba-ler" class="aba ativa">
     <div id="aviso-chave" class="msg info" style="display:none">
@@ -253,7 +257,15 @@ const NOMES_PAG = { dinheiro: '💵 Dinheiro', pix: '⚡ Pix', cartao_credito: '
                     cartao: '💳 Cartão', nao_informado: '— Não anotado' };
 
 async function api(url, opcoes = {}) {
-  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opcoes });
+  // se o programa estiver reiniciando (atualização), espera um pouco e tenta de novo
+  let r;
+  for (let tentativa = 0; ; tentativa++) {
+    try { r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opcoes }); break; }
+    catch (e) {
+      if (tentativa >= 15) throw new Error('O programa não está respondendo. Veja se ele está aberto no computador.');
+      await new Promise(ok => setTimeout(ok, 2000));
+    }
+  }
   const dados = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(dados.erro || 'Algo deu errado. Tente de novo.');
   return dados;
@@ -592,6 +604,18 @@ async function salvarChave() {
 }
 
 carregarConfig();
+
+// avisa quando o programa se atualizou sozinho enquanto esta tela estava aberta
+let versaoDaTela = null;
+async function conferirVersao() {
+  try {
+    const r = await fetch('/api/config'); const c = await r.json();
+    if (!versaoDaTela) versaoDaTela = c.versao;
+    else if (c.versao !== versaoDaTela) $('#aviso-atualizado').style.display = 'block';
+  } catch (e) { /* reiniciando: confere na próxima */ }
+}
+conferirVersao();
+setInterval(conferirVersao, 60 * 1000);
 </script>
 </body>
 </html>

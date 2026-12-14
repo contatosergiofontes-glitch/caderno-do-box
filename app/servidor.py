@@ -731,10 +731,152 @@ def _abrir_servidor():
     return None
 
 
+# ---------------- atualização com o programa aberto
+# O lançador (.exe) só procura versão nova quando o programa é aberto. Como ela costuma deixar
+# o programa aberto, ele também procura de tempos em tempos e, quando ninguém está mexendo,
+# instala e reinicia sozinho. Depois disso, a tela avisa e basta apertar F5.
+URL_VERSAO_PADRAO = "https://github.com/contatosergiofontes-glitch/caderno-do-box/releases/latest/download/versao.json"
+INTERVALO_ATUALIZACAO = int(os.environ.get("CADERNO_INTERVALO_ATUALIZACAO", 20 * 60))  # segundos
+SOSSEGO_ANTES_DE_REINICIAR = int(os.environ.get("CADERNO_SOSSEGO", 3 * 60))  # sem salvar/ler há tanto tempo
+_atividade = {"em_curso": 0, "ultima": time.time()}
+_trava_atividade = threading.Lock()
+
+
+def _registrando_atividade(metodo):
+    def envolto(self, *a, **kw):
+        with _trava_atividade:
+            _atividade["em_curso"] += 1
+        try:
+            return metodo(self, *a, **kw)
+        finally:
+            with _trava_atividade:
+                _atividade["em_curso"] -= 1
+                _atividade["ultima"] = time.time()
+    return envolto
+
+
+for _m in ("do_POST", "do_PUT", "do_DELETE"):  # leituras de foto, salvamentos, correções
+    setattr(Manipulador, _m, _registrando_atividade(getattr(Manipulador, _m)))
+
+
+def _sossegado():
+    import avaliacao
+    with _trava_atividade:
+        parado = _atividade["em_curso"] == 0 and time.time() - _atividade["ultima"] >= SOSSEGO_ANTES_DE_REINICIAR
+    return parado and not avaliacao._trava.locked()
+
+
+def _tupla(v):
+    try:
+        return tuple(int(x) for x in str(v).strip().split("."))
+    except ValueError:
+        return None
+
+
+def _url_versao():
+    return os.environ.get("CADERNO_URL_VERSAO") or ler_config().get("url_atualizacao") or URL_VERSAO_PADRAO
+
+
+def _baixar(url, timeout):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "CadernoDoBox"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _versao_publicada():
+    try:
+        info = json.loads(_baixar(_url_versao(), timeout=15).decode("utf-8"))
+        return _tupla(info["versao"]), info
+    except Exception:  # noqa: BLE001 - sem internet etc.
+        return None, None
+
+
+def _instalar(nova, info):
+    """Mesmo jeito do lançador: baixa o pacote e põe em PASTA_DADOS/programa (a antiga vira programa-anterior)."""
+    import shutil
+    import tempfile
+    import zipfile
+    url_zip = info.get("zip") or _url_versao().rsplit("/", 1)[0] + "/programa.zip"
+    conteudo = _baixar(url_zip, timeout=120)
+    baixada = PASTA_DADOS / "programa"
+    with tempfile.TemporaryDirectory(dir=PASTA_DADOS) as tmp:
+        destino = Path(tmp) / "novo"
+        with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
+            for nome in z.namelist():
+                if not str((destino / nome).resolve()).startswith(str(destino.resolve())):
+                    raise ValueError("pacote inválido")
+            z.extractall(destino)
+        if not (destino / "servidor.py").exists() or _tupla((destino / "versao.txt").read_text(encoding="utf-8")) != nova:
+            raise ValueError("pacote incompleto")
+        antiga = PASTA_DADOS / "programa-anterior"
+        shutil.rmtree(antiga, ignore_errors=True)
+        if baixada.exists():
+            baixada.rename(antiga)
+        shutil.move(str(destino), str(baixada))
+
+
+def _anotar(msg):
+    """Diário curto do programa (aberturas, atualizações), para entender problemas no computador dela."""
+    try:
+        arq = PASTA_DADOS / "programa.log"
+        if arq.exists() and arq.stat().st_size > 200_000:
+            arq.replace(PASTA_DADOS / "programa.log.1")
+        with open(arq, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} [{os.getpid()}] {msg}\n")
+    except OSError:
+        pass
+
+
+_reiniciar_ao_parar = threading.Event()
+
+
+def _reabrir():
+    """Abre o programa de novo (o lançador escolhe a versão mais nova) e fecha este. O navegador fica como está.
+    Roda no fluxo principal, depois que o servidor parou e soltou a porta."""
+    args = [sys.executable] + (sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv)
+    if "--sem-navegador" not in args:
+        args.append("--sem-navegador")
+    if "--sem-atualizar" not in args:
+        args.append("--sem-atualizar")  # acabou de instalar: não precisa procurar de novo
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")  # o .exe novo não reaproveita a pasta temporária deste
+    env.pop("_MEIPASS2", None)
+    try:
+        novo = subprocess.Popen(args, env=env, creationflags=0x00000010 if os.name == "nt" else 0)  # CREATE_NEW_CONSOLE
+        _anotar(f"reiniciando: abri o processo {novo.pid} com {args[1:]}")
+    except Exception as e:  # noqa: BLE001
+        _anotar(f"não consegui reabrir o programa: {e!r}")
+    os._exit(0)
+
+
+def _vigiar_atualizacoes(servidor):
+    atual = _tupla(VERSAO)
+    if not atual:  # rodando sem o lançador (versão dev): não se atualiza
+        return
+    while True:
+        time.sleep(INTERVALO_ATUALIZACAO)
+        nova, info = _versao_publicada()
+        if not nova or nova <= atual:
+            continue
+        while not _sossegado():
+            time.sleep(30)
+        try:
+            _instalar(nova, info)
+        except Exception as e:  # noqa: BLE001
+            print(f"  A atualização falhou ({e}). Tento de novo mais tarde.")
+            continue
+        print(f"  Versão {'.'.join(map(str, nova))} instalada. Reiniciando o programa...")
+        _anotar(f"versão {'.'.join(map(str, nova))} instalada com o programa aberto; reiniciando")
+        _reiniciar_ao_parar.set()
+        servidor.shutdown()  # o fluxo principal solta a porta e reabre
+        return
+
+
 def main():
     preparar_banco()
     local = f"http://localhost:{PORTA}"
     servidor = _abrir_servidor()
+    _anotar(f"versão {VERSAO} aberta" if servidor else f"versão {VERSAO}: a porta {PORTA} estava ocupada, só abri o navegador")
     if servidor is None:
         # já está aberto (dois cliques de novo): só abre o navegador
         print("O Caderno do Box ja estava aberto. Abrindo o navegador...")
@@ -750,12 +892,16 @@ def main():
     print("=" * 60)
     RELATOS.enviar_em_segundo_plano()  # manda o que ficou pendente de outras vezes
     TROCA.em_segundo_plano()
+    threading.Thread(target=_vigiar_atualizacoes, args=(servidor,), daemon=True).start()
     if "--sem-navegador" not in sys.argv:
         threading.Timer(1.0, lambda: webbrowser.open(local)).start()
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:
         pass
+    servidor.server_close()
+    if _reiniciar_ao_parar.is_set():
+        _reabrir()
 
 
 if __name__ == "__main__":
