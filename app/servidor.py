@@ -9,8 +9,10 @@ import json
 import os
 import socket
 import sqlite3
+import subprocess
 import sys
 import threading
+import time
 import unicodedata
 import uuid
 import webbrowser
@@ -387,6 +389,7 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._arquivo(PASTA_APP / "web" / "index.html", "text/html; charset=utf-8")
             if url.path == "/api/config":
                 return self._json({"tem_chave": bool(chave_api()), "endereco_celular": endereco_rede(),
+                                   "celular_liberado": celular_liberado(),
                                    "versao": VERSAO, "relatos_ativos": RELATOS.ativo(),
                                    "relatos_pendentes": RELATOS.quantos_pendentes(),
                                    "exemplos_aprendidos": contar_exemplos(),
@@ -436,6 +439,9 @@ class Manipulador(BaseHTTPRequestHandler):
                 return self._salvar(corpo)
             if url.path == "/api/lancamento":
                 return self._novo(corpo)
+            if url.path == "/api/liberar_celular":
+                ok = liberar_celular()
+                return self._json({"ok": ok, "liberado": celular_liberado()})
             if url.path == "/api/descartar":
                 leitura = corpo.get("leitura_ia") or {}
                 RELATOS.registrar("pagina_cancelada", {
@@ -594,15 +600,73 @@ class Manipulador(BaseHTTPRequestHandler):
         self.wfile.write(dados)
 
 
-def endereco_rede():
+def _ips_locais():
+    ips = []
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
+        ips.append(s.getsockname()[0])
         s.close()
-        return f"http://{ip}:{PORTA}"
     except OSError:
-        return ""
+        pass
+    try:
+        ips += [i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        pass
+    return list(dict.fromkeys(i for i in ips if not i.startswith(("127.", "169.254."))))
+
+
+def endereco_rede():
+    """Endereço para o celular. Prefere a rede de casa (192.168.x) ao endereço de VPN (10.x)."""
+    def nota(ip):
+        if ip.startswith("192.168."):
+            return 0
+        partes = ip.split(".")
+        if partes[0] == "172" and 16 <= int(partes[1]) <= 31:
+            return 1
+        return 2 if ip.startswith("10.") else 3
+    ips = sorted(_ips_locais(), key=nota)  # sorted é estável: empate fica com a rota padrão
+    return f"http://{ips[0]}:{PORTA}" if ips else ""
+
+
+# ---------------- celular: liberar no Firewall do Windows
+REGRA_FIREWALL = "Caderno do Box - celular"
+_SEM_JANELA = 0x08000000  # CREATE_NO_WINDOW
+
+
+def celular_liberado():
+    if os.name != "nt":
+        return True
+    try:
+        r = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={REGRA_FIREWALL}"],
+                           capture_output=True, creationflags=_SEM_JANELA, timeout=15)
+        return r.returncode == 0
+    except Exception:  # noqa: BLE001
+        return True  # sem como saber: não incomoda
+
+
+def liberar_celular():
+    """Pede ao Windows (tela "Deseja permitir alterações?") para liberar a porta do programa.
+    Também apaga bloqueios antigos do .exe, criados quando o aviso de rede foi cancelado."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    cmds = [f'netsh advfirewall firewall delete rule name="{REGRA_FIREWALL}"']
+    if getattr(sys, "frozen", False):
+        exe = sys.executable
+        cmds += [f'netsh advfirewall firewall delete rule name=all dir=in program="{exe}"',
+                 f'netsh advfirewall firewall add rule name="{REGRA_FIREWALL} (programa)" dir=in action=allow '
+                 f'program="{exe}" enable=yes profile=any']
+    cmds.append(f'netsh advfirewall firewall add rule name="{REGRA_FIREWALL}" dir=in action=allow '
+                f'protocol=TCP localport={PORTA} enable=yes profile=any')
+    r = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", "/c " + " & ".join(cmds), None, 0)
+    if r <= 32:  # a pessoa clicou em "Não" ou o Windows recusou
+        return False
+    for _ in range(40):
+        if celular_liberado():
+            return True
+        time.sleep(0.5)
+    return False
 
 
 def main():

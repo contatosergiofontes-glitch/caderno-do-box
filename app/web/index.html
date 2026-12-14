@@ -562,6 +562,10 @@ async function carregarConfig() {
   $('#endereco-celular').innerHTML = c.endereco_celular
     ? `Com o celular no <b>mesmo Wi-Fi</b> deste computador, abra o navegador do celular e digite:<br><b style="font-size:22px">${esc(c.endereco_celular)}</b><br><small>O computador precisa estar ligado com o programa aberto.</small>`
     : 'Não encontrei a rede deste computador.';
+  if (c.endereco_celular && !c.celular_liberado) $('#endereco-celular').innerHTML +=
+    `<div class="msg info" style="margin-top:14px">Se o celular não abrir, o Windows deste computador pode estar bloqueando.
+     <br><button class="botao" style="margin-top:10px" onclick="liberarCelular(this)">📱 Liberar o celular</button>
+     <br><small>O Windows vai perguntar se permite alterações: clique em <b>Sim</b>.</small></div>`;
   $('#versao-rodape').textContent = 'Versão ' + c.versao + ' · o programa se atualiza sozinho quando é aberto com internet'
     + ' · leitura: ' + (c.modelo_leitura.includes('sonnet') ? 'Sonnet' : c.modelo_leitura.includes('opus') ? 'Opus' : c.modelo_leitura)
     + (c.exemplos_aprendidos ? ` · já aprendeu ${c.exemplos_aprendidos} jeitos de escrever` : '')
@@ -571,6 +575,15 @@ async function carregarConfig() {
     ${pags.map(p => `<tr><td>${dataBR(p.criado_em.slice(0, 10))}</td><td>${esc(p.titulo)}</td><td class="num">${p.n_itens}</td>
       <td>${p.foto ? `<a href="/fotos/${encodeURIComponent(p.foto)}" target="_blank">ver foto</a>` : ''}</td></tr>`).join('')}</table>`
     : '<div class="vazio">Nenhuma página lida ainda.</div>';
+}
+async function liberarCelular(b) {
+  b.disabled = true; b.textContent = 'Aguardando o Windows...';
+  try {
+    const r = await api('/api/liberar_celular', { method: 'POST', body: '{}' });
+    alert(r.liberado ? 'Pronto! Agora é só abrir o endereço no navegador do celular.'
+                     : 'Não deu certo. Clique de novo e escolha "Sim" quando o Windows perguntar.');
+  } catch (e) { alert(e.message); }
+  carregarConfig();
 }
 async function salvarChave() {
   try { await api('/api/config', { method: 'POST', body: JSON.stringify({ api_key: $('#campo-chave').value }) });
