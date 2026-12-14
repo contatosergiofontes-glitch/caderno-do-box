@@ -369,6 +369,7 @@ class Manipulador(BaseHTTPRequestHandler):
         dados = caminho.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", tipo)
+        self.send_header("Cache-Control", "no-store")  # depois de atualizar, o navegador pega a tela nova
         self.send_header("Content-Length", str(len(dados)))
         self.end_headers()
         self.wfile.write(dados)
@@ -669,12 +670,72 @@ def liberar_celular():
     return False
 
 
+def _versao_aberta():
+    """Versão do Caderno do Box que já está rodando nesta porta (None se não for ele)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORTA}/api/config", timeout=5) as r:
+            return str(json.loads(r.read().decode("utf-8")).get("versao"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _fechar_versao_antiga():
+    """Fecha o Caderno do Box antigo que ficou aberto (a janela preta esquecida), para a versão nova
+    entrar no lugar. Só mexe em processo com o mesmo nome deste programa."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return False
+    try:
+        saida = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
+                               creationflags=_SEM_JANELA, timeout=15).stdout
+        pids = {linha.split()[-1] for linha in saida.splitlines()
+                if len(linha.split()) >= 5 and linha.split()[1].endswith(f":{PORTA}")
+                and linha.split()[3].upper() in ("LISTENING", "ESCUTANDO")}
+        meu_nome = Path(sys.executable).name.lower()
+        fechou = False
+        for pid in pids:
+            if pid == str(os.getpid()):
+                continue
+            info = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
+                                  text=True, creationflags=_SEM_JANELA, timeout=15).stdout
+            if f'"{meu_nome}"' in info.lower():
+                subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True,
+                               creationflags=_SEM_JANELA, timeout=15)
+                fechou = True
+        return fechou
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class Servidor(ThreadingHTTPServer):
+    # No Windows, "reusar endereço" deixa DOIS programas abrirem a mesma porta: a versão nova abria
+    # sem erro, mas o navegador continuava falando com a versão antiga esquecida aberta.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
+def _abrir_servidor():
+    try:
+        return Servidor(("0.0.0.0", PORTA), Manipulador)
+    except OSError:
+        pass
+    aberta = _versao_aberta()
+    if aberta is not None and aberta != VERSAO and _fechar_versao_antiga():
+        print(f"Fechando a versao antiga ({aberta}) que tinha ficado aberta...")
+        for _ in range(20):
+            time.sleep(0.5)
+            try:
+                return Servidor(("0.0.0.0", PORTA), Manipulador)
+            except OSError:
+                pass
+    return None
+
+
 def main():
     preparar_banco()
     local = f"http://localhost:{PORTA}"
-    try:
-        servidor = ThreadingHTTPServer(("0.0.0.0", PORTA), Manipulador)
-    except OSError:
+    servidor = _abrir_servidor()
+    if servidor is None:
         # já está aberto (dois cliques de novo): só abre o navegador
         print("O Caderno do Box ja estava aberto. Abrindo o navegador...")
         webbrowser.open(local)
